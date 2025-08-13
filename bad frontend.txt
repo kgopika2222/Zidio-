@@ -1,0 +1,626 @@
+import React, { useState, useEffect } from 'react';
+import { Upload, BarChart3, Download, Users, FileSpreadsheet, TrendingUp, Settings, LogOut, Eye, Trash2 } from 'lucide-react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar, PieChart, Pie, Cell, ScatterChart, Scatter } from 'recharts';
+import * as XLSX from 'xlsx';
+
+const ExcelAnalyticsPlatform = () => {
+  const [user, setUser] = useState(null);
+  const [currentView, setCurrentView] = useState('login');
+  const [uploadedFiles, setUploadedFiles] = useState([]);
+  const [currentData, setCurrentData] = useState(null);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [columns, setColumns] = useState([]);
+  const [xAxis, setXAxis] = useState('');
+  const [yAxis, setYAxis] = useState('');
+  const [chartType, setChartType] = useState('line');
+  const [analysisHistory, setAnalysisHistory] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  // Mock authentication
+  const handleLogin = (email, password, isAdmin = false) => {
+    const userData = {
+      id: 1,
+      email: email,
+      name: email.split('@')[0],
+      isAdmin: isAdmin || email.includes('admin'),
+      joinDate: new Date().toISOString()
+    };
+    setUser(userData);
+    setCurrentView('dashboard');
+  };
+
+  const handleLogout = () => {
+    setUser(null);
+    setCurrentView('login');
+    setCurrentData(null);
+    setSelectedFile(null);
+  };
+
+  // File upload and parsing
+  const handleFileUpload = (event) => {
+    const file = event.target.files[0];
+    if (file && (file.name.endsWith('.xlsx') || file.name.endsWith('.xls'))) {
+      setLoading(true);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const workbook = XLSX.read(e.target.result, { type: 'binary' });
+          const sheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[sheetName];
+          const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+          
+          if (jsonData.length > 0) {
+            const headers = jsonData[0];
+            const rows = jsonData.slice(1).map(row => {
+              const obj = {};
+              headers.forEach((header, index) => {
+                obj[header] = row[index] || '';
+              });
+              return obj;
+            });
+
+            const fileData = {
+              id: Date.now(),
+              name: file.name,
+              uploadDate: new Date().toISOString(),
+              headers: headers,
+              data: rows,
+              rowCount: rows.length
+            };
+
+            setSelectedFile(fileData);
+            setCurrentData(rows);
+            setColumns(headers);
+            setUploadedFiles(prev => [...prev, fileData]);
+            setCurrentView('analysis');
+          }
+        } catch (error) {
+          alert('Error parsing Excel file. Please check the file format.');
+        }
+        setLoading(false);
+      };
+      reader.readAsBinaryString(file);
+    } else {
+      alert('Please select a valid Excel file (.xlsx or .xls)');
+    }
+  };
+
+  // Generate chart data
+  const generateChartData = () => {
+    if (!currentData || !xAxis || !yAxis) return [];
+    
+    return currentData.map(row => ({
+      [xAxis]: row[xAxis],
+      [yAxis]: parseFloat(row[yAxis]) || 0
+    })).filter(item => item[xAxis] && !isNaN(item[yAxis]));
+  };
+
+  // Save analysis
+  const saveAnalysis = () => {
+    if (!currentData || !xAxis || !yAxis) return;
+    
+    const analysis = {
+      id: Date.now(),
+      fileName: selectedFile.name,
+      chartType: chartType,
+      xAxis: xAxis,
+      yAxis: yAxis,
+      createdDate: new Date().toISOString(),
+      dataPoints: generateChartData().length
+    };
+    
+    setAnalysisHistory(prev => [...prev, analysis]);
+    alert('Analysis saved successfully!');
+  };
+
+  // Download chart (mock function)
+  const downloadChart = (format) => {
+    alert(`Chart would be downloaded as ${format.toUpperCase()} format`);
+  };
+
+  // Render chart based on type
+  const renderChart = () => {
+    const data = generateChartData();
+    if (data.length === 0) return <div className="text-center text-gray-500 py-8">No valid data to display</div>;
+
+    const colors = ['#8884d8', '#82ca9d', '#ffc658', '#ff7c7c', '#8dd1e1'];
+
+    switch (chartType) {
+      case 'bar':
+        return (
+          <BarChart width={600} height={300} data={data}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey={xAxis} />
+            <YAxis />
+            <Tooltip />
+            <Legend />
+            <Bar dataKey={yAxis} fill="#8884d8" />
+          </BarChart>
+        );
+      case 'pie':
+        return (
+          <PieChart width={600} height={300}>
+            <Pie
+              data={data.slice(0, 5)}
+              cx={300}
+              cy={150}
+              labelLine={false}
+              label={({name, value}) => `${name}: ${value}`}
+              outerRadius={80}
+              fill="#8884d8"
+              dataKey={yAxis}
+              nameKey={xAxis}
+            >
+              {data.slice(0, 5).map((entry, index) => (
+                <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />
+              ))}
+            </Pie>
+            <Tooltip />
+          </PieChart>
+        );
+      case 'scatter':
+        return (
+          <ScatterChart width={600} height={300} data={data}>
+            <CartesianGrid />
+            <XAxis dataKey={xAxis} />
+            <YAxis dataKey={yAxis} />
+            <Tooltip />
+            <Scatter dataKey={yAxis} fill="#8884d8" />
+          </ScatterChart>
+        );
+      default:
+        return (
+          <LineChart width={600} height={300} data={data}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey={xAxis} />
+            <YAxis />
+            <Tooltip />
+            <Legend />
+            <Line type="monotone" dataKey={yAxis} stroke="#8884d8" strokeWidth={2} />
+          </LineChart>
+        );
+    }
+  };
+
+  // Login Component
+  const LoginForm = () => {
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [isRegister, setIsRegister] = useState(false);
+
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-600 to-purple-700 flex items-center justify-center p-4">
+        <div className="bg-white rounded-xl shadow-2xl p-8 w-full max-w-md">
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-100 rounded-full mb-4">
+              <BarChart3 className="w-8 h-8 text-blue-600" />
+            </div>
+            <h1 className="text-2xl font-bold text-gray-900">Excel Analytics</h1>
+            <p className="text-gray-600">Powerful data visualization platform</p>
+          </div>
+
+          <div className="space-y-4">
+            <input
+              type="email"
+              placeholder="Email address"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+            <input
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleLogin(email, password)}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+
+          <button
+            onClick={() => handleLogin(email, password)}
+            className="w-full mt-6 bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition-colors"
+          >
+            {isRegister ? 'Create Account' : 'Sign In'}
+          </button>
+
+          <div className="mt-6 text-center">
+            <button
+              onClick={() => setIsRegister(!isRegister)}
+              className="text-blue-600 hover:underline"
+            >
+              {isRegister ? 'Already have an account? Sign in' : 'Need an account? Sign up'}
+            </button>
+          </div>
+
+          <div className="mt-4 text-center">
+            <button
+              onClick={() => handleLogin('admin@demo.com', 'admin123', true)}
+              className="text-sm text-gray-500 hover:text-gray-700"
+            >
+              Demo Admin Login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // Dashboard Component
+  const Dashboard = () => (
+    <div className="space-y-6">
+      <div className="bg-white rounded-xl shadow-lg p-6">
+        <h2 className="text-2xl font-bold text-gray-900 mb-6">Dashboard Overview</h2>
+        
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+          <div className="bg-blue-50 rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-blue-600 text-sm font-medium">Total Files</p>
+                <p className="text-2xl font-bold text-blue-900">{uploadedFiles.length}</p>
+              </div>
+              <FileSpreadsheet className="w-8 h-8 text-blue-500" />
+            </div>
+          </div>
+          
+          <div className="bg-green-50 rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-green-600 text-sm font-medium">Analyses</p>
+                <p className="text-2xl font-bold text-green-900">{analysisHistory.length}</p>
+              </div>
+              <TrendingUp className="w-8 h-8 text-green-500" />
+            </div>
+          </div>
+          
+          <div className="bg-purple-50 rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-purple-600 text-sm font-medium">Data Points</p>
+                <p className="text-2xl font-bold text-purple-900">
+                  {uploadedFiles.reduce((sum, file) => sum + file.rowCount, 0)}
+                </p>
+              </div>
+              <BarChart3 className="w-8 h-8 text-purple-500" />
+            </div>
+          </div>
+          
+          <div className="bg-orange-50 rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-orange-600 text-sm font-medium">Storage</p>
+                <p className="text-2xl font-bold text-orange-900">2.4 GB</p>
+              </div>
+              <Upload className="w-8 h-8 text-orange-500" />
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t pt-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h3>
+          <div className="flex flex-wrap gap-4">
+            <label className="inline-flex items-center px-6 py-3 bg-blue-600 text-white rounded-lg cursor-pointer hover:bg-blue-700 transition-colors">
+              <Upload className="w-5 h-5 mr-2" />
+              Upload Excel File
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+            
+            <button
+              onClick={() => setCurrentView('history')}
+              className="inline-flex items-center px-6 py-3 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors"
+            >
+              <Eye className="w-5 h-5 mr-2" />
+              View History
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {loading && (
+        <div className="bg-white rounded-xl shadow-lg p-8 text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Processing your Excel file...</p>
+        </div>
+      )}
+    </div>
+  );
+
+  // Analysis Component
+  const AnalysisView = () => (
+    <div className="space-y-6">
+      <div className="bg-white rounded-xl shadow-lg p-6">
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-2xl font-bold text-gray-900">Data Analysis</h2>
+          <div className="flex gap-2">
+            <button
+              onClick={() => downloadChart('png')}
+              className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+            >
+              <Download className="w-4 h-4 mr-2" />
+              PNG
+            </button>
+            <button
+              onClick={() => downloadChart('pdf')}
+              className="inline-flex items-center px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+            >
+              <Download className="w-4 h-4 mr-2" />
+              PDF
+            </button>
+          </div>
+        </div>
+
+        {selectedFile && (
+          <div className="bg-gray-50 rounded-lg p-4 mb-6">
+            <h3 className="font-semibold text-gray-900 mb-2">{selectedFile.name}</h3>
+            <p className="text-sm text-gray-600">
+              {selectedFile.rowCount} rows × {selectedFile.headers.length} columns
+            </p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">X-Axis</label>
+            <select
+              value={xAxis}
+              onChange={(e) => setXAxis(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            >
+              <option value="">Select X-Axis</option>
+              {columns.map(col => (
+                <option key={col} value={col}>{col}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Y-Axis</label>
+            <select
+              value={yAxis}
+              onChange={(e) => setYAxis(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            >
+              <option value="">Select Y-Axis</option>
+              {columns.map(col => (
+                <option key={col} value={col}>{col}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Chart Type</label>
+            <select
+              value={chartType}
+              onChange={(e) => setChartType(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            >
+              <option value="line">Line Chart</option>
+              <option value="bar">Bar Chart</option>
+              <option value="pie">Pie Chart</option>
+              <option value="scatter">Scatter Plot</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex justify-center mb-6">
+          {xAxis && yAxis ? renderChart() : (
+            <div className="text-center text-gray-500 py-12">
+              <BarChart3 className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+              <p>Select X and Y axes to generate chart</p>
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-center">
+          <button
+            onClick={saveAnalysis}
+            disabled={!xAxis || !yAxis}
+            className="px-6 py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+          >
+            Save Analysis
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // History Component
+  const HistoryView = () => (
+    <div className="space-y-6">
+      <div className="bg-white rounded-xl shadow-lg p-6">
+        <h2 className="text-2xl font-bold text-gray-900 mb-6">Analysis History</h2>
+        
+        <div className="space-y-4">
+          {analysisHistory.length === 0 ? (
+            <div className="text-center text-gray-500 py-8">
+              <BarChart3 className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+              <p>No analysis history yet</p>
+            </div>
+          ) : (
+            analysisHistory.map(analysis => (
+              <div key={analysis.id} className="bg-gray-50 rounded-lg p-4 flex items-center justify-between">
+                <div>
+                  <h3 className="font-semibold text-gray-900">{analysis.fileName}</h3>
+                  <p className="text-sm text-gray-600">
+                    {analysis.chartType} chart • {analysis.xAxis} vs {analysis.yAxis}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {new Date(analysis.createdDate).toLocaleString()} • {analysis.dataPoints} points
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button className="p-2 text-blue-600 hover:bg-blue-100 rounded-lg">
+                    <Eye className="w-4 h-4" />
+                  </button>
+                  <button className="p-2 text-red-600 hover:bg-red-100 rounded-lg">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  // Admin Panel Component
+  const AdminPanel = () => (
+    <div className="space-y-6">
+      <div className="bg-white rounded-xl shadow-lg p-6">
+        <h2 className="text-2xl font-bold text-gray-900 mb-6">Admin Dashboard</h2>
+        
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+          <div className="bg-blue-50 rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-blue-600 text-sm font-medium">Total Users</p>
+                <p className="text-2xl font-bold text-blue-900">147</p>
+              </div>
+              <Users className="w-8 h-8 text-blue-500" />
+            </div>
+          </div>
+          
+          <div className="bg-green-50 rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-green-600 text-sm font-medium">Active Users</p>
+                <p className="text-2xl font-bold text-green-900">89</p>
+              </div>
+              <TrendingUp className="w-8 h-8 text-green-500" />
+            </div>
+          </div>
+          
+          <div className="bg-purple-50 rounded-lg p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-purple-600 text-sm font-medium">Total Files</p>
+                <p className="text-2xl font-bold text-purple-900">1,234</p>
+              </div>
+              <FileSpreadsheet className="w-8 h-8 text-purple-500" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-gray-50 rounded-lg p-4">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">Recent Activity</h3>
+          <div className="space-y-2">
+            <p className="text-sm text-gray-600">• User john@example.com uploaded sales_data.xlsx</p>
+            <p className="text-sm text-gray-600">• User mary@example.com created bar chart analysis</p>
+            <p className="text-sm text-gray-600">• User david@example.com downloaded report.pdf</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Main Layout
+  const MainLayout = () => (
+    <div className="min-h-screen bg-gray-50 flex">
+      {/* Sidebar */}
+      <div className="w-64 bg-white shadow-lg">
+        <div className="p-6">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
+              <BarChart3 className="w-6 h-6 text-white" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-gray-900">Excel Analytics</h1>
+              <p className="text-xs text-gray-500">{user?.isAdmin ? 'Admin' : 'User'} Panel</p>
+            </div>
+          </div>
+        </div>
+
+        <nav className="px-4 pb-6">
+          <div className="space-y-1">
+            <button
+              onClick={() => setCurrentView('dashboard')}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-left transition-colors ${
+                currentView === 'dashboard' ? 'bg-blue-50 text-blue-600' : 'text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              <BarChart3 className="w-5 h-5" />
+              <span>Dashboard</span>
+            </button>
+
+            {currentData && (
+              <button
+                onClick={() => setCurrentView('analysis')}
+                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-left transition-colors ${
+                  currentView === 'analysis' ? 'bg-blue-50 text-blue-600' : 'text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                <TrendingUp className="w-5 h-5" />
+                <span>Analysis</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => setCurrentView('history')}
+              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-left transition-colors ${
+                currentView === 'history' ? 'bg-blue-50 text-blue-600' : 'text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              <FileSpreadsheet className="w-5 h-5" />
+              <span>History</span>
+            </button>
+
+            {user?.isAdmin && (
+              <button
+                onClick={() => setCurrentView('admin')}
+                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-left transition-colors ${
+                  currentView === 'admin' ? 'bg-blue-50 text-blue-600' : 'text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                <Settings className="w-5 h-5" />
+                <span>Admin Panel</span>
+              </button>
+            )}
+          </div>
+        </nav>
+
+        <div className="absolute bottom-0 w-64 p-4 border-t">
+          <div className="flex items-center space-x-3 mb-4">
+            <div className="w-8 h-8 bg-gray-300 rounded-full flex items-center justify-center">
+              <span className="text-sm font-semibold text-gray-600">
+                {user?.name?.charAt(0).toUpperCase()}
+              </span>
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-gray-900">{user?.name}</p>
+              <p className="text-xs text-gray-500">{user?.email}</p>
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center space-x-2 px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 p-8">
+        {currentView === 'dashboard' && <Dashboard />}
+        {currentView === 'analysis' && <AnalysisView />}
+        {currentView === 'history' && <HistoryView />}
+        {currentView === 'admin' && user?.isAdmin && <AdminPanel />}
+      </div>
+    </div>
+  );
+
+  if (!user) {
+    return <LoginForm />;
+  }
+
+  return <MainLayout />;
+};
+
+export default ExcelAnalyticsPlatform;
